@@ -200,6 +200,19 @@ h1{font-size:17px;white-space:nowrap}
 #toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .sub button{font-size:12.5px;padding:8px 2px}
 }
+/* ===== Sửa lỗi mobile: kho từ khóa đặc, không che nội dung; ô gợi ý nổi bật ===== */
+.bank{background:var(--card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 8px 12px -8px #0003}
+.slot.hint{border-color:#f5b82e;background:#fff3c4;color:#6b4a00;box-shadow:0 0 0 4px #f5b82e55;animation:hintp 1s 2}
+@keyframes hintp{50%{box-shadow:0 0 0 9px #f5b82e22}}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .slot.hint{background:#5a4510;color:#ffe9a8}}
+:root[data-theme="dark"] .slot.hint{background:#5a4510;color:#ffe9a8}
+@media(max-width:560px){.bank{max-height:19vh}.slot{min-width:56px}}
+.hrow{display:flex;justify-content:flex-end;margin:0 0 8px}.hbtn{padding:6px 14px;font-size:14px;border-radius:999px}
+/* ===== Highlight nhẹ: không in đậm, chỉ đổi màu + gạch chân mảnh ===== */
+mark{background:none!important;box-shadow:none!important;border-radius:0;padding:0;font-weight:inherit;--hl:#d9480f;color:var(--hl);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--hl) 40%,transparent);text-decoration-thickness:1.5px;text-underline-offset:4px}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) mark{--hl:#ffb15c}}
+:root[data-theme="dark"] mark{--hl:#ffb15c}
+.pt .tx{line-height:1.85}
 /* ===== Công tắc kiểu iPhone cho Study / Memorization ===== */
 button:focus:not(:focus-visible){outline:none}
 .tabs{background:none;padding:0;border:0;display:flex;align-items:center;gap:10px}
@@ -345,8 +358,12 @@ function toggleLearn(i){S.learned[i]=!S.learned[i];save();render()}
 function setMode(m){S.mode=m;save();render()}
 function rev(i){revealed[i]=!revealed[i];render()}
 function fx(c){const m=$("main");m.classList.add(c);setTimeout(()=>m.classList.remove(c),700)}
-function checkFill(i){checked[i]=true;render();fx("fx")}
-function resetFill(i){Object.keys(filled).filter(k=>k.startsWith(i+"|")).forEach(k=>delete filled[k]);checked[i]=false;render()}
+function checkFill(i){checked[i]=true;delete hintAt[i];render();fx("fx");
+  const b=getBank(i);let t=0,o=0,first=null;
+  DATA[i].s.forEach((g,gi)=>g.p.forEach((p,pi)=>kws(p).forEach((w,n)=>{t++;const id=sid(i,gi,pi,n),v=filled[id];if(v!=null&&norm(b[v])===norm(w))o++;else if(first==null)first=id})));
+  toast(o===t?`🎉 Đúng ${o}/${t} ô!`:`Đúng ${o}/${t} ô — ô sai/trống đã được đánh dấu đỏ`);
+  if(first)revealSlot(first)}
+function resetFill(i){Object.keys(filled).filter(k=>k.startsWith(i+"|")).forEach(k=>delete filled[k]);delete hintAt[i];checked[i]=false;render()}
 function rate(i,k){S.rate[i]=k;S.due[i]=Date.now()+INT[k]*DAY;if(k>=2)S.learned[i]=true;toast(k<2?"Sẽ nhắc ôn lại ngay.":`Đã lưu · hẹn ôn lại sau ${INT[k]} ngày`);save();render();fx("fx")}
 $("tS").onclick=()=>{S.tab="S";save();render()};$("tM").onclick=()=>{S.tab="M";save();render()};
 /* ===== TÍNH NĂNG NÂNG CAO: ôn lặp lại ngắt quãng, lọc câu, chấm phủ từ khóa, gợi ý, phím tắt ===== */
@@ -355,18 +372,19 @@ const needs=i=>S.rate[i]==null||S.rate[i]<2||(S.due[i]||0)<=Date.now();
 const FL=[["all","Tất cả"],["learn","Chưa học"],["review","Cần ôn"]];
 const keep=i=>S.flt==="all"||(S.flt==="learn"?!S.learned[i]:needs(i));
 let resetArm=false;
-function toast(t){const e=document.createElement("div");e.id="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
+function toast(t){document.querySelectorAll("#toast").forEach(x=>x.remove());const e=document.createElement("div");e.id="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
 function setFlt(f){S.flt=f;save();render()}
 function smart(){const c=DATA.map((_,i)=>i).filter(i=>i!==S.cur&&needs(i)).sort((a,b)=>(S.rate[a]??-1)-(S.rate[b]??-1)||a-b);
   if(c.length){S.tab="M";go(c[0])}else toast("🎉 Không còn câu nào cần ôn lúc này.")}
 function hintFill(i){const b=getBank(i);
+  const empty=DATA[i].s.some((g,gi)=>g.p.some((p,pi)=>kws(p).some((_,n)=>filled[sid(i,gi,pi,n)]==null)));   // còn ô trống thì gợi ý vào ô trống đầu tiên
   for(const [gi,g] of DATA[i].s.entries())for(const [pi,p] of g.p.entries())for(const [n,w] of kws(p).entries()){
     const id=sid(i,gi,pi,n),cur=filled[id];
-    if(cur!=null&&norm(b[cur])===norm(w))continue;   // ô này đã đúng
+    if(cur!=null&&(empty||norm(b[cur])===norm(w)))continue;   // bỏ qua ô đã điền (hoặc đã đúng)
     const used=new Set(Object.keys(filled).filter(k=>k.startsWith(i+"|")&&k!==id).map(k=>filled[k]));
     let t=b.findIndex((x,k)=>!used.has(k)&&norm(x)===norm(w));
     if(t<0){t=b.findIndex(x=>norm(x)===norm(w));Object.keys(filled).forEach(k=>{if(filled[k]===t&&k!==id)delete filled[k]})}
-    filled[id]=t;checked[i]=false;S.hint[i]=true;save();render();return}
+    filled[id]=t;checked[i]=false;S.hint[i]=true;hintAt[i]=id;save();render();revealSlot(id);toast("💡 Đã điền thử 1 ô (ô viền vàng)");return}
   toast("Tất cả ô đã đúng.")}
 function resetAll(){if(!resetArm){resetArm=true;render();return}S.learned={};S.rate={};S.notes={};S.due={};S.hint={};resetArm=false;filled={};checked={};revealed={};save();render()}
 function decorate(){
@@ -385,6 +403,10 @@ function decorate(){
   }
 }
 /* ===== Fill in the blank dạng kéo-thả: ngân hàng từ khóa → ô trống (chạm chọn rồi chạm ô cũng được) ===== */
+let hintAt={};
+function revealSlot(id){requestAnimationFrame(()=>{const el=document.querySelector('.slot[data-id="'+id+'"]');if(!el)return;
+  const q=x=>(document.querySelector(x)||{}).offsetHeight||0,top=q("header")+q(".bank")+16,r=el.getBoundingClientRect();
+  if(r.top<top||r.bottom>innerHeight-q(".foot")-24)scrollTo({top:scrollY+r.top-top-70,behavior:"smooth"})})}
 const sid=(i,gi,pi,n)=>`${i}|${gi}|${pi}|${n}`;
 let bank={},sel=null;   // bank[i]: từ khóa đã xáo; filled[id]: chỉ số từ trong bank
 function getBank(i){if(!bank[i]){const a=DATA[i].s.flatMap(g=>g.p.flatMap(kws));for(let j=a.length-1;j>0;j--){const r=Math.floor(Math.random()*(j+1));[a[j],a[r]]=[a[r],a[j]]}bank[i]=a}return bank[i]}
@@ -395,13 +417,13 @@ const ratingCard=i=>`<div class="card"><b>Tự đánh giá</b><div class="rate">
 function fillMemo(i,d){
   const b=getBank(i),used=new Set(Object.keys(filled).filter(k=>k.startsWith(i+"|")).map(k=>filled[k]));let t=0,o=0;
   let h=`<div class="sub">${[["kw","Keyword"],["fill","Fill in the blank"],["hide","Hide & Recall"]].map(([m,n])=>`<button class="${S.mode===m?"on":""}" onclick="setMode('${m}')">${n}</button>`).join("")}</div><div class="card">`;
-  h+=`<div class="bank">${b.map((w,k)=>used.has(k)?"":`<span class="kw chip${sel===k?" sel":""}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${k}')" data-k="${k}" onclick="pick(${k})">${esc(w)}</span>`).join("")||`<span class="msg">Đã dùng hết từ khóa.</span>`}</div><p class="msg">Kéo từ khóa vào ô trống (hoặc chạm từ rồi chạm ô). Chạm ô đã điền để gỡ ra.</p>`;
+  h+=`<div class="hrow"><button class="hbtn" ${S.hint[i]?"disabled":""} onclick="hintFill(${i})">💡 Gợi ý</button></div><div class="bank">${b.map((w,k)=>used.has(k)?"":`<span class="kw chip${sel===k?" sel":""}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${k}')" data-k="${k}" onclick="pick(${k})">${esc(w)}</span>`).join("")||`<span class="msg">Đã dùng hết từ khóa.</span>`}</div><p class="msg">Kéo từ khóa vào ô trống (hoặc chạm từ rồi chạm ô). Chạm ô đã điền để gỡ ra.</p>`;
   d.s.forEach((g,gi)=>{h+=`<div class="grp"><h3>${esc(g.t)}</h3>`;g.p.forEach((p,pi)=>{let n=0;
     const out=esc(p).replace(/\[\[(.+?)\]\]/g,(m,w)=>{const id=sid(i,gi,pi,n++),v=filled[id];t++;
-      const c=v==null?"":(checked[i]?(norm(b[v])===norm(w)?"ok":"no"):"has");if(c==="ok")o++;
-      return `<span class="slot ${c}" ondragover="event.preventDefault()" ondrop="event.preventDefault();place('${id}',+event.dataTransfer.getData('text/plain'))" data-id="${id}" onclick="slot('${id}')">${v==null?"&nbsp;":esc(b[v])}</span>`+(c==="no"?`<small class="wrong"> (${w})</small>`:"")});
+      const c=v==null?(checked[i]?"no":""):(checked[i]?(norm(b[v])===norm(w)?"ok":"no"):"has");if(c==="ok")o++;
+      return `<span class="slot ${c}${hintAt[i]===id?" hint":""}" ondragover="event.preventDefault()" ondrop="event.preventDefault();place('${id}',+event.dataTransfer.getData('text/plain'))" data-id="${id}" onclick="slot('${id}')">${v==null?"&nbsp;":esc(b[v])}</span>`+(c==="no"?`<small class="wrong"> (${w})</small>`:"")});
     h+=`<div class="pt"><div class="tx">${out}</div></div>`});h+="</div>"});
-  h+=`<div class="tools"><button class="on" onclick="checkFill(${i})">Kiểm tra</button><button onclick="resetFill(${i})">Làm lại</button>${S.hint[i]?"":`<button onclick="hintFill(${i})">💡 Gợi ý 1 ô (1 lần)</button>`}</div>`+(checked[i]?`<p class="msg">Đúng ${o}/${t} ô.</p>`:"")+`</div>`+ratingCard(i);
+  h+=`<div class="tools"><button class="on" onclick="checkFill(${i})">Kiểm tra</button><button onclick="resetFill(${i})">Làm lại</button></div>`+(checked[i]?`<p class="msg">Đúng ${o}/${t} ô.</p>`:"")+`</div>`+ratingCard(i);
   return h}
 const baseMemo=memo;
 memo=function(i,d){return S.mode==="fill"?fillMemo(i,d):baseMemo(i,d)};
@@ -411,18 +433,22 @@ render=function(){const y=scrollY;baseRender();decorate();const k=S.cur+S.tab+S.
 $("lst").onclick=()=>{$("panel").hidden=!$("panel").hidden};
 addEventListener("keydown",e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName)||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowLeft")go(S.cur-1);if(e.key==="ArrowRight")go(S.cur+1)});
 /* ===== Mobile: kéo-thả bằng cảm ứng + chiều cao header cho kho từ khóa dính ===== */
-let drag=null,ghost=null;
+let drag=null,ghost=null,edge=0,edgeT=null;
+const stopEdge=()=>{edge=0;clearInterval(edgeT);edgeT=null};
 const overOff=()=>document.querySelectorAll(".slot.over").forEach(s=>s.classList.remove("over"));
 addEventListener("touchstart",e=>{const c=e.target.closest&&e.target.closest(".chip");if(c){const t=e.touches[0];drag={k:+c.dataset.k,x:t.clientX,y:t.clientY,c}}},{passive:true});
 addEventListener("touchmove",e=>{if(!drag)return;const t=e.touches[0];
   if(!ghost){if(Math.hypot(t.clientX-drag.x,t.clientY-drag.y)<8)return;ghost=drag.c.cloneNode(true);ghost.className="kw chip ghost";document.body.appendChild(ghost);drag.c.style.opacity=".3"}
   e.preventDefault();ghost.style.left=t.clientX+"px";ghost.style.top=t.clientY+"px";overOff();
+  const hb=(document.querySelector("header").offsetHeight)+((document.querySelector(".bank")||{}).offsetHeight||0);
+  edge=t.clientY>innerHeight-110?1:(t.clientY<hb+40?-1:0);
+  if(edge&&!edgeT)edgeT=setInterval(()=>scrollBy(0,edge*10),16);if(!edge&&edgeT)stopEdge();
   const s=document.elementFromPoint(t.clientX,t.clientY);if(s&&s.closest(".slot"))s.closest(".slot").classList.add("over")},{passive:false});
 addEventListener("touchend",e=>{if(!drag)return;
-  if(ghost){e.preventDefault();const t=e.changedTouches[0];ghost.remove();ghost=null;overOff();
+  if(ghost){e.preventDefault();stopEdge();const t=e.changedTouches[0];ghost.remove();ghost=null;overOff();
     const s=document.elementFromPoint(t.clientX,t.clientY),sl=s&&s.closest(".slot");if(sl)place(sl.dataset.id,drag.k);else render()}
   drag=null},{passive:false});
-addEventListener("touchcancel",()=>{if(ghost){ghost.remove();ghost=null;render()}drag=null;overOff()});
+addEventListener("touchcancel",()=>{stopEdge();if(ghost){ghost.remove();ghost=null;render()}drag=null;overOff()});
 const setHH=()=>document.documentElement.style.setProperty("--hh",document.querySelector("header").offsetHeight+"px");
 addEventListener("resize",setHH);addEventListener("load",setHH);setHH();
 $("tSw").onclick=()=>{S.tab=S.tab==="S"?"M":"S";save();render()};
